@@ -1,0 +1,12 @@
+[
+  {
+    "name": "my-company",
+    "email": "user@example.com",
+    "password": "your-password-here"
+  },
+  {
+    "name": "other-account",
+    "email": "other@example.com",
+    "password": "other-password-here"
+  }
+]

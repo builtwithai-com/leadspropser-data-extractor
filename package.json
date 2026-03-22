@@ -1,0 +1,31 @@
+{
+  "name": "leadprosper-export",
+  "version": "1.0.0",
+  "description": "Export all your data from Lead Prosper",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "leadprosper-export": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "export": "tsx src/cli.ts",
+    "export:all": "tsx src/cli.ts --all",
+    "export:campaigns": "tsx src/cli.ts --campaigns",
+    "export:leads": "tsx src/cli.ts --leads",
+    "export:clients": "tsx src/cli.ts --clients",
+    "export:accounting": "tsx src/cli.ts --accounting"
+  },
+  "keywords": ["leadprosper", "lead-prosper", "export", "scraper"],
+  "author": "",
+  "license": "MIT",
+  "packageManager": "pnpm@10.24.0",
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "tsx": "^4.21.0"
+  }
+}
