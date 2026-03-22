@@ -126,6 +126,28 @@ const leads = await exporter.getLeads(27992, '2025-01-01', '2025-12-31')
 const clients = await exporter.getClients()
 ```
 
+## API documentation
+
+This repo includes a complete **OpenAPI 3.1.0 spec** (`openapi.yaml`) covering all 232 Lead Prosper private-API endpoints — reverse-engineered from the app's Ziggy route table.
+
+**271 operations** across 28 endpoint groups:
+
+| Group | Endpoints | Examples |
+|---|---|---|
+| Campaigns | 40+ | CRUD, pause/resume, migrate, import buyers/fields |
+| Buyers & Connections | 25+ | Posting specs, filters, static fields, webhooks, bids |
+| Leads | 6 | Search/filter, export, repost, return |
+| Triggers | 14 | CRUD, actions, pause/resume, clone |
+| Monitoring | 10 | Alerts, targets, settings, history |
+| Team Members | 10 | Invite, permissions, roles |
+| Billing & Wallet | 20 | Subscription, invoices, payments, cards |
+| Integrations | 10 | Google Sheets, external services |
+| Stats & Reports | 12 | Dashboard, daily revenue, activity, exports |
+| Clients | 10 | CRUD, property keys, buyer portal |
+| + 18 more groups | | Logs, tags, notes, views, suppliers, 2FA, etc. |
+
+View the full spec: [`openapi.yaml`](openapi.yaml)
+
 ## How it works
 
 Lead Prosper doesn't have a public API, but its frontend calls internal endpoints at `/private-api/*`. This tool authenticates via the same login flow (Laravel session + CSRF) and calls those endpoints directly.

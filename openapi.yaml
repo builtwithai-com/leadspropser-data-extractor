@@ -1,0 +1,5658 @@
+openapi: 3.1.0
+info:
+  title: Lead Prosper Private API
+  description: |
+    **Unofficial, reverse-engineered** documentation of Lead Prosper's internal
+    private API at `https://app.leadprosper.io/private-api`. Authentication is
+    session-based via Laravel (XSRF token + session cookie). All endpoints
+    require prior authentication via the login flow.
+
+    This spec was derived from observing the Lead Prosper web application's
+    Ziggy (Laravel) route definitions. Field names, types, and behaviors may
+    change without notice.
+
+    **Optional path parameters:** Several routes use `{connection?}` — an
+    optional path segment. OpenAPI 3.x does not natively support optional path
+    parameters, so these are documented as two paths (with and without the
+    segment) or noted in the description. The `connection` param is marked
+    `description: "Optional — omit segment entirely if not needed"`.
+
+    **Total endpoints: 232** (89 GET, 143 POST/PUT/PATCH/DELETE)
+  version: 2.0.0
+  contact:
+    name: Built With AI
+    url: https://github.com/builtwithai-com/leadspropser-data-extractor
+
+servers:
+  - url: https://app.leadprosper.io/private-api
+    description: Lead Prosper production private API
+
+security:
+  - sessionAuth: []
+
+tags:
+  - name: Auth
+    description: Login, 2FA, session management
+  - name: Campaigns
+    description: Campaign CRUD, pause/resume, migration, settings
+  - name: Campaign Fields
+    description: Field definitions for campaign lead schemas
+  - name: Campaign Connections
+    description: Buyer/supplier connection management within campaigns
+  - name: Campaign Computed Fields
+    description: Computed/derived field definitions
+  - name: Campaign Integrations
+    description: Third-party integrations per campaign (TrustedForm, Jornaya, etc.)
+  - name: Campaign Triggers
+    description: Automation triggers and actions
+  - name: Buyers
+    description: Buyer config — authorizations, bids, static fields, webhooks, test buyer
+  - name: Filters
+    description: Buyer acceptance filters and rules
+  - name: Leads
+    description: Lead search, detail, repost, return
+  - name: Lead Returns
+    description: Lead return requests and uploads
+  - name: Logs
+    description: Lead logs, ping logs, delayed leads
+  - name: Clients
+    description: Client (company/partner) management
+  - name: Suppliers
+    description: Supplier invitations and management
+  - name: Accounting
+    description: Invoicing and billing data
+  - name: Stats & Reports
+    description: Dashboard stats, campaign stats, reports
+  - name: Monitoring
+    description: Alert configuration and monitoring settings
+  - name: Tags
+    description: Campaign/lead tags
+  - name: Notes
+    description: Notes and attachments on campaigns/resources
+  - name: Views
+    description: Saved views/filters
+  - name: Team Members
+    description: Team member management, invitations, permissions
+  - name: Billing & Wallet
+    description: Subscription billing, wallet, payments
+  - name: Integrations
+    description: Integration accounts, providers, Google Sheets, external services
+  - name: User
+    description: User flags, messages, phone verification
+  - name: Support
+    description: Support requests (cancel, downgrade, upgrade)
+  - name: Exports
+    description: Data export endpoints
+  - name: Changelog
+    description: Product changelog
+  - name: GHL Migration
+    description: GoHighLevel migration tools
+
+paths:
+  # ═══════════════════════════════════════════════════════════════
+  # AUTH
+  # ═══════════════════════════════════════════════════════════════
+
+  /login:
+    get:
+      operationId: getLoginPage
+      tags: [Auth]
+      summary: Get login page (XSRF token)
+      description: |
+        Fetches the login page. The response `Set-Cookie` headers include the
+        `XSRF-TOKEN` cookie required for subsequent POST requests (step 1 of auth).
+      servers:
+        - url: https://app.leadprosper.io
+      security: []
+      responses:
+        '200':
+          description: Login page HTML with XSRF-TOKEN in Set-Cookie header
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            text/html:
+              schema:
+                type: string
+
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Authenticate with email/password
+      description: |
+        Step 2 of auth. POST credentials with X-XSRF-TOKEN header (URL-decoded
+        value of the XSRF-TOKEN cookie from step 1).
+      servers:
+        - url: https://app.leadprosper.io
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Login result
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  next_url:
+                    type: string
+                  errors:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+
+  /2fa/setup-code:
+    post:
+      operationId: setup2FACode
+      tags: [Auth]
+      summary: Generate 2FA setup code
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /2fa/confirm:
+    post:
+      operationId: confirm2FA
+      tags: [Auth]
+      summary: Confirm 2FA setup with verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /2fa/disable:
+    post:
+      operationId: disable2FA
+      tags: [Auth]
+      summary: Disable 2FA
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /session/me:
+    get:
+      operationId: getSessionMe
+      tags: [Auth]
+      summary: Get current authenticated user
+      responses:
+        '200':
+          description: Current user details
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /session/ping:
+    get:
+      operationId: sessionPing
+      tags: [Auth]
+      summary: Keep session alive
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /session/track-registration:
+    get:
+      operationId: trackRegistration
+      tags: [Auth]
+      summary: Track registration event
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGNS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns:
+    get:
+      operationId: listCampaigns
+      tags: [Campaigns]
+      summary: List all campaigns
+      parameters:
+        - name: forSelect
+          in: query
+          schema:
+            type: integer
+            enum: [1]
+          description: Return minimal campaign objects for dropdown use
+      responses:
+        '200':
+          description: Array of campaigns
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns-connections:
+    get:
+      operationId: listCampaignsConnections
+      tags: [Campaigns]
+      summary: List all campaigns with their connections
+      responses:
+        '200':
+          description: Campaigns with connections
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/store:
+    post:
+      operationId: storeCampaign
+      tags: [Campaigns]
+      summary: Create a new campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Created campaign
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/sample/store:
+    post:
+      operationId: storeSampleCampaign
+      tags: [Campaigns]
+      summary: Create a sample/demo campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/export:
+    post:
+      operationId: exportCampaigns
+      tags: [Exports]
+      summary: Export campaigns data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/test-data/{campaign}/{connection}:
+    get:
+      operationId: getCampaignTestData
+      tags: [Campaigns]
+      summary: Get test data for a campaign connection
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+
+  /campaigns/test-data/{campaign}:
+    get:
+      operationId: getCampaignTestDataWithoutConnection
+      tags: [Campaigns]
+      summary: Get test data for a campaign connection
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /campaigns/{campaign}:
+    post:
+      operationId: updateCampaign
+      tags: [Campaigns]
+      summary: Update a campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated campaign
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      operationId: deleteCampaign
+      tags: [Campaigns]
+      summary: Delete a campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/pause:
+    post:
+      operationId: pauseCampaign
+      tags: [Campaigns]
+      summary: Pause a campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/resume:
+    post:
+      operationId: resumeCampaign
+      tags: [Campaigns]
+      summary: Resume a paused campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/reset-cap:
+    delete:
+      operationId: resetCampaignCap
+      tags: [Campaigns]
+      summary: Reset campaign lead cap
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/reset-budget-cap:
+    delete:
+      operationId: resetCampaignBudgetCap
+      tags: [Campaigns]
+      summary: Reset campaign budget cap
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/relations:
+    get:
+      operationId: getCampaignRelations
+      tags: [Campaigns]
+      summary: Get campaign relations
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/stats-snapshot:
+    get:
+      operationId: getCampaignStatsSnapshot
+      tags: [Campaigns]
+      summary: Get campaign stats snapshot
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Campaign stats snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/migrate:
+    post:
+      operationId: migrateCampaign
+      tags: [Campaigns]
+      summary: Migrate campaign to new format
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/buyers-weight:
+    post:
+      operationId: updateBuyersWeight
+      tags: [Campaigns]
+      summary: Update buyer weight distribution
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/nickname/{connection}:
+    post:
+      operationId: updateCampaignNickname
+      tags: [Campaigns]
+      summary: Update campaign or connection nickname
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nickname:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/{campaign}/nickname:
+    post:
+      operationId: updateCampaignNicknameWithoutConnection
+      tags: [Campaigns]
+      summary: Update campaign or connection nickname
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nickname:
+                  type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/{campaign}/pricing/{connection}:
+    post:
+      operationId: updateCampaignPricing
+      tags: [Campaigns]
+      summary: Update campaign or connection pricing
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/{campaign}/pricing:
+    post:
+      operationId: updateCampaignPricingWithoutConnection
+      tags: [Campaigns]
+      summary: Update campaign or connection pricing
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/{campaign}/buyer:
+    delete:
+      operationId: deleteCampaignBuyer
+      tags: [Campaigns]
+      summary: Delete campaign buyer
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/supplier:
+    delete:
+      operationId: deleteCampaignSupplier
+      tags: [Campaigns]
+      summary: Delete campaign supplier
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/safe-delete/buyer:
+    post:
+      operationId: safeDeleteCampaignBuyer
+      tags: [Campaigns]
+      summary: Safely delete campaign buyer (with checks)
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/safe-delete/supplier:
+    post:
+      operationId: safeDeleteCampaignSupplier
+      tags: [Campaigns]
+      summary: Safely delete campaign supplier (with checks)
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/import-buyer:
+    post:
+      operationId: importCampaignBuyer
+      tags: [Campaigns]
+      summary: Import a buyer into campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fix/buyer/{connection}:
+    post:
+      operationId: fixCampaignBuyer
+      tags: [Campaigns]
+      summary: Fix buyer connection configuration
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/{campaign}/fix/buyer:
+    post:
+      operationId: fixCampaignBuyerWithoutConnection
+      tags: [Campaigns]
+      summary: Fix buyer connection configuration
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/{campaign}/supplier-test-mode/{connection}:
+    post:
+      operationId: setCampaignSupplierTestMode
+      tags: [Campaigns]
+      summary: Toggle supplier test mode
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/{campaign}/supplier-test-mode:
+    post:
+      operationId: setCampaignSupplierTestModeWithoutConnection
+      tags: [Campaigns]
+      summary: Toggle supplier test mode
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/{campaign}/lp_field/{field}:
+    post:
+      operationId: updateCampaignLPField
+      tags: [Campaigns]
+      summary: Update LP system field on campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaign/setup-request:
+    post:
+      operationId: campaignSetupRequest
+      tags: [Campaigns]
+      summary: Request campaign setup assistance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaign/{campaign}/buyer-setup-request:
+    post:
+      operationId: campaignBuyerSetupRequest
+      tags: [Campaigns]
+      summary: Request buyer setup assistance for campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGN FIELDS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns/{campaign}/fields:
+    get:
+      operationId: getCampaignFields
+      tags: [Campaign Fields]
+      summary: Get campaign field definitions
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Array of field definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Field'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/fields/store:
+    post:
+      operationId: storeCampaignField
+      tags: [Campaign Fields]
+      summary: Create a new campaign field
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Created field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Field'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fields/vertical/store:
+    post:
+      operationId: storeCampaignVerticalFields
+      tags: [Campaign Fields]
+      summary: Create fields from a vertical template
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fields/{field}:
+    post:
+      operationId: updateCampaignField
+      tags: [Campaign Fields]
+      summary: Update a campaign field
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteCampaignField
+      tags: [Campaign Fields]
+      summary: Delete a campaign field
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/fields/{field}/relations:
+    get:
+      operationId: getCampaignFieldRelations
+      tags: [Campaign Fields]
+      summary: Get field relations/dependencies
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fields-position:
+    post:
+      operationId: updateCampaignFieldsPosition
+      tags: [Campaign Fields]
+      summary: Reorder campaign fields
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fields/reset/default:
+    post:
+      operationId: resetCampaignFieldsDefault
+      tags: [Campaign Fields]
+      summary: Reset fields to default configuration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/fields/reset/remove:
+    post:
+      operationId: resetCampaignFieldsRemove
+      tags: [Campaign Fields]
+      summary: Remove all custom fields
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{dst}/import-fields/{src}:
+    post:
+      operationId: importCampaignFields
+      tags: [Campaign Fields]
+      summary: Import fields from another campaign
+      parameters:
+        - name: dst
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Destination campaign ID
+        - name: src
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Source campaign ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGN CONNECTIONS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns/{campaign}/connections:
+    get:
+      operationId: getCampaignConnections
+      tags: [Campaign Connections]
+      summary: Get campaign connections (buyers/suppliers)
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Connections with campaign reference
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connections:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Connection'
+                  campaign:
+                    $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/connections/store:
+    post:
+      operationId: storeCampaignConnection
+      tags: [Campaign Connections]
+      summary: Create a new connection
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Created connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Connection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/connections/{connection}:
+    post:
+      operationId: updateCampaignConnection
+      tags: [Campaign Connections]
+      summary: Update a connection
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteCampaignConnection
+      tags: [Campaign Connections]
+      summary: Delete a connection
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/connections/{connection}/pause:
+    post:
+      operationId: pauseCampaignConnection
+      tags: [Campaign Connections]
+      summary: Pause a connection
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/connections/{connection}/resume:
+    post:
+      operationId: resumeCampaignConnection
+      tags: [Campaign Connections]
+      summary: Resume a paused connection
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/connections/position:
+    put:
+      operationId: updateConnectionsPosition
+      tags: [Campaign Connections]
+      summary: Reorder connections
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGN COMPUTED FIELDS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns/{campaign}/computed_fields/name/validate:
+    get:
+      operationId: validateComputedFieldName
+      tags: [Campaign Computed Fields]
+      summary: Validate a computed field name
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/computed_fields/{computedField}/relations:
+    get:
+      operationId: getComputedFieldRelations
+      tags: [Campaign Computed Fields]
+      summary: Get computed field relations
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: computedField
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/computed_fields:
+    patch:
+      operationId: updateComputedFields
+      tags: [Campaign Computed Fields]
+      summary: Update computed fields
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/computed_fields/{computedField}:
+    delete:
+      operationId: deleteComputedField
+      tags: [Campaign Computed Fields]
+      summary: Delete a computed field
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: computedField
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/computed_fields/generate_mock_data:
+    post:
+      operationId: generateComputedFieldMockData
+      tags: [Campaign Computed Fields]
+      summary: Generate mock data for computed fields
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/computed_fields/simulate_output:
+    post:
+      operationId: simulateComputedFieldOutput
+      tags: [Campaign Computed Fields]
+      summary: Simulate computed field output
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{dest}/computed_fields/import/{src}/check:
+    get:
+      operationId: checkImportComputedFields
+      tags: [Campaign Computed Fields]
+      summary: Check computed fields import compatibility
+      parameters:
+        - name: dest
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Destination campaign ID
+        - name: src
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Source campaign ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{dest}/computed_fields/import/{src}:
+    post:
+      operationId: importComputedFields
+      tags: [Campaign Computed Fields]
+      summary: Import computed fields from another campaign
+      parameters:
+        - name: dest
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Destination campaign ID
+        - name: src
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Source campaign ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGN INTEGRATIONS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns/{campaign}/integrations:
+    get:
+      operationId: getCampaignIntegrations
+      tags: [Campaign Integrations]
+      summary: Get campaign integrations
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Array of integration configs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{campaign}/integrations/store:
+    post:
+      operationId: storeCampaignIntegration
+      tags: [Campaign Integrations]
+      summary: Add integration to campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/integrations/{integration}:
+    post:
+      operationId: updateCampaignIntegration
+      tags: [Campaign Integrations]
+      summary: Update a campaign integration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: integration
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteCampaignIntegration
+      tags: [Campaign Integrations]
+      summary: Delete a campaign integration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: integration
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CAMPAIGN TRIGGERS
+  # ═══════════════════════════════════════════════════════════════
+
+  /campaigns/{campaign}/triggers/{trigger}/action/{action}/prepare:
+    get:
+      operationId: prepareTriggerAction
+      tags: [Campaign Triggers]
+      summary: Prepare a trigger action (get config options)
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers:
+    post:
+      operationId: storeCampaignTrigger
+      tags: [Campaign Triggers]
+      summary: Create a new trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/clone:
+    post:
+      operationId: cloneCampaignTrigger
+      tags: [Campaign Triggers]
+      summary: Clone a trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}:
+    put:
+      operationId: updateCampaignTrigger
+      tags: [Campaign Triggers]
+      summary: Update a trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteCampaignTrigger
+      tags: [Campaign Triggers]
+      summary: Delete a trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/pause:
+    put:
+      operationId: pauseCampaignTrigger
+      tags: [Campaign Triggers]
+      summary: Pause a trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/pause_queue:
+    put:
+      operationId: pauseCampaignTriggerQueue
+      tags: [Campaign Triggers]
+      summary: Pause trigger queue processing
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/actions:
+    post:
+      operationId: storeTriggerAction
+      tags: [Campaign Triggers]
+      summary: Add action to a trigger
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/actions/{action}:
+    put:
+      operationId: updateTriggerAction
+      tags: [Campaign Triggers]
+      summary: Update a trigger action
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteTriggerAction
+      tags: [Campaign Triggers]
+      summary: Delete a trigger action
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/actions/{action}/pause:
+    put:
+      operationId: pauseTriggerAction
+      tags: [Campaign Triggers]
+      summary: Pause a trigger action
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{campaign}/triggers/{trigger}/action/{action}/send:
+    post:
+      operationId: sendTriggerAction
+      tags: [Campaign Triggers]
+      summary: Manually send/execute a trigger action
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/triggerId'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # BUYERS (authorizations, bids, static-fields, webhooks, test)
+  # ═══════════════════════════════════════════════════════════════
+
+  /authorizations/{campaign}/{connection}:
+    get:
+      operationId: getAuthorizations
+      tags: [Buyers]
+      summary: Get buyer authorizations
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /authorizations/{campaign}:
+    get:
+      operationId: getAuthorizationsWithoutConnection
+      tags: [Buyers]
+      summary: Get buyer authorizations
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /authorizations/{campaign}/{connection}/delete:
+    post:
+      operationId: deleteAuthorization
+      tags: [Buyers]
+      summary: Delete a buyer authorization
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /bids/{campaign}/{connection}:
+    get:
+      operationId: getBids
+      tags: [Buyers]
+      summary: Get buyer bid configuration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /bids/reset/{campaign}/{connection}:
+    get:
+      operationId: resetBids
+      tags: [Buyers]
+      summary: Reset buyer bid configuration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /static-fields/{campaign}/{connection}:
+    get:
+      operationId: getBuyerStaticFields
+      tags: [Buyers]
+      summary: Get buyer static field mappings
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          description: Static field mappings
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /static-fields/{campaign}:
+    get:
+      operationId: getBuyerStaticFieldsWithoutConnection
+      tags: [Buyers]
+      summary: Get buyer static field mappings
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Static field mappings
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /static-fields/show/{field}/{campaign}/{connection}:
+    get:
+      operationId: showStaticField
+      tags: [Buyers]
+      summary: Get a specific static field
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /static-fields/show/{field}/{campaign}:
+    get:
+      operationId: showStaticFieldWithoutConnection
+      tags: [Buyers]
+      summary: Get a specific static field
+      description: Variant without optional connection segment.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /static-fields/store/{campaign}/{connection}:
+    post:
+      operationId: storeStaticField
+      tags: [Buyers]
+      summary: Create a static field mapping
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /static-fields/store/{campaign}:
+    post:
+      operationId: storeStaticFieldWithoutConnection
+      tags: [Buyers]
+      summary: Create a static field mapping
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /static-fields/update/{field}/{campaign}/{connection}:
+    post:
+      operationId: updateStaticField
+      tags: [Buyers]
+      summary: Update a static field mapping
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /static-fields/update/{field}/{campaign}:
+    post:
+      operationId: updateStaticFieldWithoutConnection
+      tags: [Buyers]
+      summary: Update a static field mapping
+      description: Variant without optional connection segment.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /static-fields/destroy/{field}/{campaign}/{connection}:
+    delete:
+      operationId: deleteStaticField
+      tags: [Buyers]
+      summary: Delete a static field mapping
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /static-fields/destroy/{field}/{campaign}:
+    delete:
+      operationId: deleteStaticFieldWithoutConnection
+      tags: [Buyers]
+      summary: Delete a static field mapping
+      description: Variant without optional connection segment.
+      parameters:
+        - name: field
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/webhooks/{webhook}/{campaign}/{connection}:
+    post:
+      operationId: storeWebhook
+      tags: [Buyers]
+      summary: Create a buyer webhook
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteWebhook
+      tags: [Buyers]
+      summary: Delete a buyer webhook
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/webhooks/{webhook}/{campaign}:
+    post:
+      operationId: storeWebhookWithoutConnection
+      tags: [Buyers]
+      summary: Create a buyer webhook
+      description: Variant without optional connection segment.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteWebhookWithoutConnection
+      tags: [Buyers]
+      summary: Delete a buyer webhook
+      description: Variant without optional connection segment.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/webhooks/{campaign}/{connection}:
+    put:
+      operationId: updateWebhooks
+      tags: [Buyers]
+      summary: Update buyer webhooks
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /campaigns/webhooks/{campaign}:
+    put:
+      operationId: updateWebhooksWithoutConnection
+      tags: [Buyers]
+      summary: Update buyer webhooks
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /test-webhook/{webhook}/{campaign}/{connection}:
+    post:
+      operationId: testWebhook
+      tags: [Buyers]
+      summary: Test a buyer webhook
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /test-webhook/{webhook}/{campaign}:
+    post:
+      operationId: testWebhookWithoutConnection
+      tags: [Buyers]
+      summary: Test a buyer webhook
+      description: Variant without optional connection segment.
+      parameters:
+        - name: webhook
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /buyer/test:
+    post:
+      operationId: testBuyer
+      tags: [Buyers]
+      summary: Test buyer posting spec
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /test-buyer/support:
+    post:
+      operationId: testBuyerSupport
+      tags: [Buyers]
+      summary: Request support for buyer test
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # FILTERS
+  # ═══════════════════════════════════════════════════════════════
+
+  /filters/{campaign}/list:
+    get:
+      operationId: listCampaignFilters
+      tags: [Filters]
+      summary: List all filters for a campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Filter list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Filter'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /filters/{campaign}/list/meta:
+    get:
+      operationId: listCampaignFiltersMeta
+      tags: [Filters]
+      summary: Get filter metadata for a campaign
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /filters/{campaign}/{connection}:
+    get:
+      operationId: getBuyerFilters
+      tags: [Filters]
+      summary: Get filters for a buyer connection
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          description: Buyer filters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filters:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Filter'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/{campaign}:
+    get:
+      operationId: getBuyerFiltersWithoutConnection
+      tags: [Filters]
+      summary: Get filters for a buyer connection
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          description: Buyer filters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filters:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Filter'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/save/{campaign}/{connection}:
+    post:
+      operationId: saveFilter
+      tags: [Filters]
+      summary: Save/create a filter
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/save/{campaign}:
+    post:
+      operationId: saveFilterWithoutConnection
+      tags: [Filters]
+      summary: Save/create a filter
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/search/{filterId}/{campaign}/{connection}:
+    post:
+      operationId: searchFilterValues
+      tags: [Filters]
+      summary: Search filter values
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/search/{filterId}/{campaign}:
+    post:
+      operationId: searchFilterValuesWithoutConnection
+      tags: [Filters]
+      summary: Search filter values
+      description: Variant without optional connection segment.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/upload/{campaign}/{connection}:
+    post:
+      operationId: uploadFilterValues
+      tags: [Filters]
+      summary: Upload filter values from file
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/upload/{campaign}:
+    post:
+      operationId: uploadFilterValuesWithoutConnection
+      tags: [Filters]
+      summary: Upload filter values from file
+      description: Variant without optional connection segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/export/{filterId}/{campaign}/{connection}:
+    post:
+      operationId: exportFilterValues
+      tags: [Filters]
+      summary: Export filter values
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/export/{filterId}/{campaign}:
+    post:
+      operationId: exportFilterValuesWithoutConnection
+      tags: [Filters]
+      summary: Export filter values
+      description: Variant without optional connection segment.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/delete/{filterId}/{campaign}/{connection}:
+    delete:
+      operationId: deleteFilter
+      tags: [Filters]
+      summary: Delete a filter
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/delete/{filterId}/{campaign}:
+    delete:
+      operationId: deleteFilterWithoutConnection
+      tags: [Filters]
+      summary: Delete a filter
+      description: Variant without optional connection segment.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/delete-value/{filterId}/{id}/{campaign}/{connection}:
+    delete:
+      operationId: deleteFilterValue
+      tags: [Filters]
+      summary: Delete a single filter value
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/delete-value/{filterId}/{id}/{campaign}:
+    delete:
+      operationId: deleteFilterValueWithoutConnection
+      tags: [Filters]
+      summary: Delete a single filter value
+      description: Variant without optional connection segment.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /filters/delete-values/{filterId}/{campaign}/{connection}:
+    delete:
+      operationId: deleteFilterValues
+      tags: [Filters]
+      summary: Delete all values from a filter
+      description: Connection param is optional — omit segment entirely if not needed.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+        - $ref: '#/components/parameters/connectionIdOptional'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /filters/delete-values/{filterId}/{campaign}:
+    delete:
+      operationId: deleteFilterValuesWithoutConnection
+      tags: [Filters]
+      summary: Delete all values from a filter
+      description: Variant without optional connection segment.
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /campaigns/{campaign}/filters/{filter}/pause:
+    put:
+      operationId: pauseFilter
+      tags: [Filters]
+      summary: Pause a filter
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: filter
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /filter/http/{filter}/test-data:
+    get:
+      operationId: getHttpFilterTestData
+      tags: [Filters]
+      summary: Get test data for an HTTP filter
+      parameters:
+        - name: filter
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /filter/http/{filter}/test:
+    post:
+      operationId: testHttpFilter
+      tags: [Filters]
+      summary: Test an HTTP filter
+      parameters:
+        - name: filter
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /filter/logs/{id}:
+    get:
+      operationId: getFilterLogs
+      tags: [Filters]
+      summary: Get filter execution logs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # LEADS
+  # ═══════════════════════════════════════════════════════════════
+
+  /leads/filter:
+    post:
+      operationId: filterLeads
+      tags: [Leads]
+      summary: Search and filter leads
+      description: |
+        Search leads with filters and pagination. Uses Elasticsearch-style
+        `search_after` cursor. Pass `search_after` from previous response to
+        get next page. Continue until `search_after` is null.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [campaign, startDate, endDate, tz, searchType, filters]
+              properties:
+                campaign:
+                  type: integer
+                startDate:
+                  type: string
+                  format: date
+                endDate:
+                  type: string
+                  format: date
+                tz:
+                  type: string
+                  example: "America/Los_Angeles"
+                searchType:
+                  type: string
+                  enum: [standard]
+                filters:
+                  type: object
+                  additionalProperties: true
+                search_after:
+                  oneOf:
+                    - type: array
+                    - type: "null"
+      responses:
+        '200':
+          description: Paginated lead results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hits:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Lead'
+                  search_after:
+                    oneOf:
+                      - type: array
+                      - type: "null"
+                  total:
+                    type: string
+                  limit:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /leads/export:
+    post:
+      operationId: exportLeads
+      tags: [Exports]
+      summary: Export leads data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lead/{docId}:
+    get:
+      operationId: getLeadByDocId
+      tags: [Leads]
+      summary: Get lead by document ID
+      parameters:
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lead details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lead'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /lead/repost:
+    post:
+      operationId: repostLead
+      tags: [Leads]
+      summary: Repost a lead to buyers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lead/return:
+    post:
+      operationId: returnLead
+      tags: [Leads]
+      summary: Return a lead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # LEAD RETURNS
+  # ═══════════════════════════════════════════════════════════════
+
+  /lead-returns:
+    get:
+      operationId: listLeadReturns
+      tags: [Lead Returns]
+      summary: List lead return requests
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lead-returns/store:
+    post:
+      operationId: storeLeadReturn
+      tags: [Lead Returns]
+      summary: Create a lead return request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lead-returns/generate-upload-url:
+    get:
+      operationId: generateLeadReturnUploadUrl
+      tags: [Lead Returns]
+      summary: Generate pre-signed URL for return file upload
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # LOGS
+  # ═══════════════════════════════════════════════════════════════
+
+  /logs/filter:
+    get:
+      operationId: filterLogs
+      tags: [Logs]
+      summary: Filter/search lead logs
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/{uuid}:
+    get:
+      operationId: getLog
+      tags: [Logs]
+      summary: Get log entry by UUID
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /logs/export:
+    post:
+      operationId: exportLogs
+      tags: [Exports]
+      summary: Export lead logs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/ping/filter:
+    get:
+      operationId: filterPingLogs
+      tags: [Logs]
+      summary: Filter/search ping logs
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/ping/{uuid}:
+    get:
+      operationId: getPingLog
+      tags: [Logs]
+      summary: Get ping log by UUID
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /logs/ping/export:
+    post:
+      operationId: exportPingLogs
+      tags: [Exports]
+      summary: Export ping logs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/delayed-leads/filter:
+    get:
+      operationId: filterDelayedLeadLogs
+      tags: [Logs]
+      summary: Filter delayed lead logs
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/delayed-leads/show:
+    get:
+      operationId: showDelayedLeadLogs
+      tags: [Logs]
+      summary: Show delayed lead log details
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /logs/delayed-leads/export:
+    get:
+      operationId: exportDelayedLeadLogs
+      tags: [Exports]
+      summary: Export delayed lead logs
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CLIENTS
+  # ═══════════════════════════════════════════════════════════════
+
+  /clients:
+    get:
+      operationId: listClients
+      tags: [Clients]
+      summary: List clients (paginated)
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: q.id.sort
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        '200':
+          description: Paginated client list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Client'
+                  total_count:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/store:
+    post:
+      operationId: storeClient
+      tags: [Clients]
+      summary: Create a new client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Created client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/{client}:
+    post:
+      operationId: updateClient
+      tags: [Clients]
+      summary: Update a client
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteClient
+      tags: [Clients]
+      summary: Delete a client
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /clients/{client}/show:
+    get:
+      operationId: showClient
+      tags: [Clients]
+      summary: Get client details
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      responses:
+        '200':
+          description: Client details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /clients/{client}/relations:
+    post:
+      operationId: updateClientRelations
+      tags: [Clients]
+      summary: Update client relations
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/{client}/campaign-assignments:
+    get:
+      operationId: getClientCampaignAssignments
+      tags: [Clients]
+      summary: Get client campaign assignments
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/{client}/buyer-portal:
+    get:
+      operationId: getClientBuyerPortal
+      tags: [Clients]
+      summary: Get client buyer portal config
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/export:
+    post:
+      operationId: exportClients
+      tags: [Exports]
+      summary: Export clients data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/property-keys:
+    get:
+      operationId: listClientPropertyKeys
+      tags: [Clients]
+      summary: List client property keys
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/property-keys/store:
+    post:
+      operationId: storeClientPropertyKey
+      tags: [Clients]
+      summary: Create a client property key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/property-keys/{propertyKey}:
+    delete:
+      operationId: deleteClientPropertyKey
+      tags: [Clients]
+      summary: Delete a client property key
+      parameters:
+        - name: propertyKey
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    put:
+      operationId: updateClientPropertyKey
+      tags: [Clients]
+      summary: Update a client property key
+      parameters:
+        - name: propertyKey
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /clients/property-keys/{propertyKey}/usage:
+    get:
+      operationId: getClientPropertyKeyUsage
+      tags: [Clients]
+      summary: Get property key usage across clients
+      parameters:
+        - name: propertyKey
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # SUPPLIERS
+  # ═══════════════════════════════════════════════════════════════
+
+  /suppliers/invitations:
+    get:
+      operationId: listSupplierInvitations
+      tags: [Suppliers]
+      summary: List supplier invitations
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /suppliers/invite:
+    post:
+      operationId: inviteSupplier
+      tags: [Suppliers]
+      summary: Invite a supplier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /suppliers/invitations/{invite}/resend:
+    post:
+      operationId: resendSupplierInvitation
+      tags: [Suppliers]
+      summary: Resend supplier invitation
+      parameters:
+        - name: invite
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /suppliers/{clientId}/status:
+    get:
+      operationId: getSupplierStatus
+      tags: [Suppliers]
+      summary: Get supplier status
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /suppliers/{clientId}:
+    delete:
+      operationId: deleteSupplier
+      tags: [Suppliers]
+      summary: Remove a supplier
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # ACCOUNTING
+  # ═══════════════════════════════════════════════════════════════
+
+  /invoicing:
+    get:
+      operationId: getInvoicing
+      tags: [Accounting]
+      summary: Get invoicing/billing summary
+      parameters:
+        - name: start_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: timezone
+          in: query
+          schema:
+            type: string
+            default: America/Los_Angeles
+      responses:
+        '200':
+          description: Invoice data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invoice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /invoicing/detailed:
+    get:
+      operationId: getInvoicingDetailed
+      tags: [Accounting]
+      summary: Get detailed invoicing data
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /invoicing/detailed-by-client:
+    get:
+      operationId: getInvoicingDetailedByClient
+      tags: [Accounting]
+      summary: Get detailed invoicing grouped by client
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /invoicing/export:
+    post:
+      operationId: exportInvoicing
+      tags: [Exports]
+      summary: Export invoicing data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # STATS & REPORTS
+  # ═══════════════════════════════════════════════════════════════
+
+  /stats/v3/dashboard:
+    get:
+      operationId: getDashboardStats
+      tags: [Stats & Reports]
+      summary: Get dashboard statistics
+      parameters:
+        - name: q.type
+          in: query
+          schema:
+            type: string
+            enum: [direct_post]
+        - name: q.filter.interval
+          in: query
+          required: true
+          schema:
+            type: string
+          description: "Comma-separated: {start},{end},{tz}"
+          example: "2025-01-15,2025-01-15,America/Los_Angeles"
+      responses:
+        '200':
+          description: Stats snapshots per campaign
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StatsSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/summary:
+    get:
+      operationId: getStatsSummary
+      tags: [Stats & Reports]
+      summary: Get stats summary
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/activity-overview:
+    get:
+      operationId: getActivityOverview
+      tags: [Stats & Reports]
+      summary: Get activity overview stats
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/daily-revenue:
+    get:
+      operationId: getDailyRevenue
+      tags: [Stats & Reports]
+      summary: Get daily revenue stats
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/daily-revenue/export:
+    post:
+      operationId: exportDailyRevenue
+      tags: [Exports]
+      summary: Export daily revenue data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/c/{CampaignModel}:
+    get:
+      operationId: getCampaignStats
+      tags: [Stats & Reports]
+      summary: Get stats for a specific campaign
+      parameters:
+        - name: CampaignModel
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Campaign ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/c/{CampaignModel}/b/{id}:
+    get:
+      operationId: getCampaignBuyerStats
+      tags: [Stats & Reports]
+      summary: Get stats for a campaign buyer
+      parameters:
+        - name: CampaignModel
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Campaign ID
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Buyer/connection ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/c/{CampaignModel}/s/{id}:
+    get:
+      operationId: getCampaignSupplierStats
+      tags: [Stats & Reports]
+      summary: Get stats for a campaign supplier
+      parameters:
+        - name: CampaignModel
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Campaign ID
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: Supplier/connection ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/export/c/{CampaignModel}:
+    post:
+      operationId: exportCampaignStats
+      tags: [Exports]
+      summary: Export campaign stats
+      parameters:
+        - name: CampaignModel
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/v3/export/multiple:
+    post:
+      operationId: exportMultipleCampaignStats
+      tags: [Exports]
+      summary: Export stats for multiple campaigns
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/ping-breakdown:
+    get:
+      operationId: getPingBreakdown
+      tags: [Stats & Reports]
+      summary: Get ping stats breakdown
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /stats/ping-breakdown-export:
+    post:
+      operationId: exportPingBreakdown
+      tags: [Exports]
+      summary: Export ping breakdown data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reports:
+    get:
+      operationId: listReports
+      tags: [Stats & Reports]
+      summary: List saved reports
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reports/store:
+    post:
+      operationId: storeReport
+      tags: [Stats & Reports]
+      summary: Create a saved report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reports/{report}/show:
+    get:
+      operationId: showReport
+      tags: [Stats & Reports]
+      summary: Get saved report details
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /reports/{report}:
+    post:
+      operationId: updateReport
+      tags: [Stats & Reports]
+      summary: Update a saved report
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteReport
+      tags: [Stats & Reports]
+      summary: Delete a saved report
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # MONITORING
+  # ═══════════════════════════════════════════════════════════════
+
+  /monitoring/alerts:
+    get:
+      operationId: listMonitoringAlerts
+      tags: [Monitoring]
+      summary: List monitoring alerts
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/alerts/{alert}/show:
+    get:
+      operationId: showMonitoringAlert
+      tags: [Monitoring]
+      summary: Get alert details
+      parameters:
+        - name: alert
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /monitoring/alerts/store:
+    post:
+      operationId: storeMonitoringAlert
+      tags: [Monitoring]
+      summary: Create a monitoring alert
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/alerts/{alert}:
+    post:
+      operationId: updateMonitoringAlert
+      tags: [Monitoring]
+      summary: Update a monitoring alert
+      parameters:
+        - name: alert
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteMonitoringAlert
+      tags: [Monitoring]
+      summary: Delete a monitoring alert
+      parameters:
+        - name: alert
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/alerts-history:
+    post:
+      operationId: getMonitoringAlertsHistory
+      tags: [Monitoring]
+      summary: Get alert history
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/settings:
+    get:
+      operationId: getMonitoringSettings
+      tags: [Monitoring]
+      summary: Get monitoring settings
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/settings/{setting}:
+    post:
+      operationId: updateMonitoringSetting
+      tags: [Monitoring]
+      summary: Update a monitoring setting
+      parameters:
+        - name: setting
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/target/store:
+    post:
+      operationId: storeMonitoringTarget
+      tags: [Monitoring]
+      summary: Add a monitoring target
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /monitoring/target/{target}:
+    delete:
+      operationId: deleteMonitoringTarget
+      tags: [Monitoring]
+      summary: Remove a monitoring target
+      parameters:
+        - name: target
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # TAGS
+  # ═══════════════════════════════════════════════════════════════
+
+  /tags:
+    post:
+      operationId: createTag
+      tags: [Tags]
+      summary: Create a tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tags/{tag}:
+    delete:
+      operationId: deleteTag
+      tags: [Tags]
+      summary: Delete a tag
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tags/{tag}/assign-campaign/{campaign}:
+    post:
+      operationId: assignTagToCampaign
+      tags: [Tags]
+      summary: Assign tag to campaign
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tags/{tag}/unassign-campaign/{campaign}:
+    post:
+      operationId: unassignTagFromCampaign
+      tags: [Tags]
+      summary: Unassign tag from campaign
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/campaignId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # NOTES
+  # ═══════════════════════════════════════════════════════════════
+
+  /notes/{campaign}/{resource}/{resourceId}:
+    get:
+      operationId: listNotes
+      tags: [Notes]
+      summary: List notes for a resource
+      description: ResourceId param is optional — omit segment entirely if not needed.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Resource type (e.g., "connection", "lead")
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "Resource ID (optional — omit segment if not needed)"
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      operationId: storeNote
+      tags: [Notes]
+      summary: Create a note
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+
+  /notes/{campaign}/{resource}:
+    get:
+      operationId: listNotesWithoutResourceId
+      tags: [Notes]
+      summary: List notes for a resource
+      description: Variant without optional resourceId segment.
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Resource type (e.g., "connection", "lead")
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /notes/{campaign}/{resource}/{resourceId}/{note}:
+    put:
+      operationId: updateNote
+      tags: [Notes]
+      summary: Update a note
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: note
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteNote
+      tags: [Notes]
+      summary: Delete a note
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: note
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notes/{campaign}/{resource}/{resourceId}/{note}/attachments/{attachment}:
+    delete:
+      operationId: deleteNoteAttachment
+      tags: [Notes]
+      summary: Delete a note attachment
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: note
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: attachment
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notes/attachments:
+    post:
+      operationId: uploadNoteAttachment
+      tags: [Notes]
+      summary: Upload a note attachment
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # VIEWS
+  # ═══════════════════════════════════════════════════════════════
+
+  /views:
+    get:
+      operationId: listViews
+      tags: [Views]
+      summary: List saved views
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /views/store:
+    post:
+      operationId: storeView
+      tags: [Views]
+      summary: Create a saved view
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /views/{view}:
+    put:
+      operationId: updateView
+      tags: [Views]
+      summary: Update a saved view
+      parameters:
+        - name: view
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: deleteView
+      tags: [Views]
+      summary: Delete a saved view
+      parameters:
+        - name: view
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # TEAM MEMBERS
+  # ═══════════════════════════════════════════════════════════════
+
+  /team-members:
+    get:
+      operationId: listTeamMembers
+      tags: [Team Members]
+      summary: List team members
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members-summary:
+    get:
+      operationId: getTeamMembersSummary
+      tags: [Team Members]
+      summary: Get team members summary
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/invitations:
+    get:
+      operationId: listTeamMemberInvitations
+      tags: [Team Members]
+      summary: List pending team member invitations
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/invite:
+    post:
+      operationId: inviteTeamMember
+      tags: [Team Members]
+      summary: Invite a team member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/invitations/{invite}/resend:
+    post:
+      operationId: resendTeamMemberInvitation
+      tags: [Team Members]
+      summary: Resend team member invitation
+      parameters:
+        - name: invite
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/invitations/{invite}/cancel:
+    post:
+      operationId: cancelTeamMemberInvitation
+      tags: [Team Members]
+      summary: Cancel a team member invitation
+      parameters:
+        - name: invite
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/profile/update:
+    post:
+      operationId: updateTeamMemberProfile
+      tags: [Team Members]
+      summary: Update own profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/{member}:
+    delete:
+      operationId: deleteTeamMember
+      tags: [Team Members]
+      summary: Remove a team member
+      parameters:
+        - name: member
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/{member}/permissions:
+    put:
+      operationId: updateTeamMemberPermissions
+      tags: [Team Members]
+      summary: Update team member permissions
+      parameters:
+        - name: member
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/{member}/role:
+    put:
+      operationId: updateTeamMemberRole
+      tags: [Team Members]
+      summary: Update team member role
+      parameters:
+        - name: member
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /team-members/{member}/session-lifetime:
+    put:
+      operationId: updateTeamMemberSessionLifetime
+      tags: [Team Members]
+      summary: Update team member session lifetime
+      parameters:
+        - name: member
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # BILLING & WALLET
+  # ═══════════════════════════════════════════════════════════════
+
+  /billing/account-info:
+    get:
+      operationId: getBillingAccountInfo
+      tags: [Billing & Wallet]
+      summary: Get billing account information
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/dashboard/summary:
+    get:
+      operationId: getBillingDashboardSummary
+      tags: [Billing & Wallet]
+      summary: Get billing dashboard summary
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/invoices:
+    get:
+      operationId: listBillingInvoices
+      tags: [Billing & Wallet]
+      summary: List billing invoices
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/invoices/{invoice}:
+    get:
+      operationId: getBillingInvoice
+      tags: [Billing & Wallet]
+      summary: Get billing invoice details
+      parameters:
+        - name: invoice
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /billing/invoices/{invoice}/setup-payment-intent:
+    get:
+      operationId: setupBillingPaymentIntent
+      tags: [Billing & Wallet]
+      summary: Setup payment intent for an invoice
+      parameters:
+        - name: invoice
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/usage:
+    get:
+      operationId: getBillingUsage
+      tags: [Billing & Wallet]
+      summary: Get billing usage data
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/subscription/setup:
+    get:
+      operationId: getBillingSubscriptionSetup
+      tags: [Billing & Wallet]
+      summary: Get subscription setup info
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/subscription/cancel:
+    post:
+      operationId: cancelBillingSubscription
+      tags: [Billing & Wallet]
+      summary: Cancel subscription
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/subscription/abort-cancel:
+    post:
+      operationId: abortCancelBillingSubscription
+      tags: [Billing & Wallet]
+      summary: Abort subscription cancellation
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/reactivate/check:
+    post:
+      operationId: checkBillingReactivation
+      tags: [Billing & Wallet]
+      summary: Check reactivation eligibility
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/payment/confirmation:
+    get:
+      operationId: getBillingPaymentConfirmation
+      tags: [Billing & Wallet]
+      summary: Get payment confirmation status
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /billing/payment/confirmation/cancel:
+    post:
+      operationId: cancelBillingPaymentConfirmation
+      tags: [Billing & Wallet]
+      summary: Cancel pending payment confirmation
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet:
+    get:
+      operationId: getWallet
+      tags: [Billing & Wallet]
+      summary: Get wallet balance and info
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/store:
+    put:
+      operationId: updateWallet
+      tags: [Billing & Wallet]
+      summary: Update wallet settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/payments:
+    get:
+      operationId: listWalletPayments
+      tags: [Billing & Wallet]
+      summary: List wallet payment history
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/setup-card:
+    post:
+      operationId: setupWalletCard
+      tags: [Billing & Wallet]
+      summary: Setup payment card for wallet
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/setup-payment:
+    post:
+      operationId: setupWalletPayment
+      tags: [Billing & Wallet]
+      summary: Setup wallet payment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/manual-payment:
+    put:
+      operationId: manualWalletPayment
+      tags: [Billing & Wallet]
+      summary: Process manual wallet payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /wallet/card/remove:
+    delete:
+      operationId: removeWalletCard
+      tags: [Billing & Wallet]
+      summary: Remove payment card from wallet
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # INTEGRATIONS (accounts, providers, Google Sheets, external)
+  # ═══════════════════════════════════════════════════════════════
+
+  /integration-accounts:
+    get:
+      operationId: listIntegrationAccounts
+      tags: [Integrations]
+      summary: List integration accounts
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integration-accounts/store:
+    post:
+      operationId: storeIntegrationAccount
+      tags: [Integrations]
+      summary: Create an integration account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integration-accounts/{integration}/show:
+    get:
+      operationId: showIntegrationAccount
+      tags: [Integrations]
+      summary: Get integration account details
+      parameters:
+        - name: integration
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /integration-accounts/{integration}:
+    delete:
+      operationId: deleteIntegrationAccount
+      tags: [Integrations]
+      summary: Delete an integration account
+      parameters:
+        - name: integration
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integration-accounts/{integration}/campaigns:
+    post:
+      operationId: updateIntegrationAccountCampaigns
+      tags: [Integrations]
+      summary: Update campaigns linked to integration account
+      parameters:
+        - name: integration
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integration-providers:
+    get:
+      operationId: listIntegrationProviders
+      tags: [Integrations]
+      summary: List available integration providers
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /external-services/provider/{integrationProvider}:
+    get:
+      operationId: getExternalServiceProvider
+      tags: [Integrations]
+      summary: Get external service provider details
+      parameters:
+        - name: integrationProvider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /external-services/provider/{integrationProvider}/accounts/{integrationAccount}/relations:
+    get:
+      operationId: getExternalServiceAccountRelations
+      tags: [Integrations]
+      summary: Get external service account relations
+      parameters:
+        - name: integrationProvider
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: integrationAccount
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integrations/google-sheets/{integrationProvider}/accounts:
+    get:
+      operationId: listGoogleSheetsAccounts
+      tags: [Integrations]
+      summary: List Google Sheets accounts
+      parameters:
+        - name: integrationProvider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integrations/google-sheets/accounts/connect:
+    post:
+      operationId: connectGoogleSheetsAccount
+      tags: [Integrations]
+      summary: Connect a Google Sheets account
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integrations/google-sheets/accounts/disconnect/{integrationAccount}:
+    post:
+      operationId: disconnectGoogleSheetsAccount
+      tags: [Integrations]
+      summary: Disconnect a Google Sheets account
+      parameters:
+        - name: integrationAccount
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integrations/google-sheets/account/{integrationAccount}/file/{fileId}/worksheets:
+    get:
+      operationId: listGoogleSheetsWorksheets
+      tags: [Integrations]
+      summary: List worksheets in a Google Sheet
+      parameters:
+        - name: integrationAccount
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /integrations/google-sheets/account/{integrationAccount}/file/{fileId}/sheet/{sheetName}/columns:
+    get:
+      operationId: listGoogleSheetsColumns
+      tags: [Integrations]
+      summary: List columns in a Google Sheet worksheet
+      parameters:
+        - name: integrationAccount
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sheetName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # USER (flags, messages, phone)
+  # ═══════════════════════════════════════════════════════════════
+
+  /user-flags/query:
+    post:
+      operationId: queryUserFlags
+      tags: [User]
+      summary: Query user feature flags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-flags/store:
+    post:
+      operationId: storeUserFlag
+      tags: [User]
+      summary: Set a user feature flag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-messages:
+    get:
+      operationId: listUserMessages
+      tags: [User]
+      summary: List user messages/notifications
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-messages/latest-announcements:
+    get:
+      operationId: getLatestAnnouncements
+      tags: [User]
+      summary: Get latest announcements
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-messages/acknowledge:
+    post:
+      operationId: acknowledgeUserMessages
+      tags: [User]
+      summary: Acknowledge/dismiss user messages
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-messages/{userMessage}/track-view:
+    post:
+      operationId: trackUserMessageView
+      tags: [User]
+      summary: Track user message view
+      parameters:
+        - name: userMessage
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user-messages/links/{link}/track-click:
+    post:
+      operationId: trackUserMessageLinkClick
+      tags: [User]
+      summary: Track user message link click
+      parameters:
+        - name: link
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user/phone-number/request/code:
+    post:
+      operationId: requestPhoneVerificationCode
+      tags: [User]
+      summary: Request phone number verification code
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user/phone-number/confirm/code:
+    post:
+      operationId: confirmPhoneVerificationCode
+      tags: [User]
+      summary: Confirm phone verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /user/phone-number/confirm/skip:
+    post:
+      operationId: skipPhoneVerification
+      tags: [User]
+      summary: Skip phone number verification
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # SUPPORT
+  # ═══════════════════════════════════════════════════════════════
+
+  /support/cancel:
+    get:
+      operationId: getSupportCancel
+      tags: [Support]
+      summary: Get cancellation support page/info
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /support/downgrade:
+    get:
+      operationId: getSupportDowngrade
+      tags: [Support]
+      summary: Get downgrade options
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /support/upgrade:
+    get:
+      operationId: getSupportUpgrade
+      tags: [Support]
+      summary: Get upgrade options
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # EXPORTS
+  # ═══════════════════════════════════════════════════════════════
+
+  /exports:
+    get:
+      operationId: listExports
+      tags: [Exports]
+      summary: List available/previous exports
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # CHANGELOG
+  # ═══════════════════════════════════════════════════════════════
+
+  /changelog/entries:
+    post:
+      operationId: getChangelogEntries
+      tags: [Changelog]
+      summary: Get changelog entries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /changelog/last-updated:
+    post:
+      operationId: getChangelogLastUpdated
+      tags: [Changelog]
+      summary: Get changelog last updated timestamp
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ═══════════════════════════════════════════════════════════════
+  # GHL MIGRATION
+  # ═══════════════════════════════════════════════════════════════
+
+  /ghl/migration/{campaign}/test-lead:
+    post:
+      operationId: ghlMigrationTestLead
+      tags: [GHL Migration]
+      summary: Send test lead for GHL migration
+      parameters:
+        - $ref: '#/components/parameters/campaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+# ═══════════════════════════════════════════════════════════════
+# COMPONENTS
+# ═══════════════════════════════════════════════════════════════
+
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: laravel_session
+      description: |
+        Laravel session cookie obtained from the login flow. All requests
+        must also include:
+        - `Cookie` header with `laravel_session` and `XSRF-TOKEN`
+        - `X-XSRF-TOKEN` header (URL-decoded value of XSRF-TOKEN cookie)
+        - `X-Requested-With: XMLHttpRequest`
+
+  parameters:
+    campaignId:
+      name: campaign
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: Campaign ID
+
+    connectionId:
+      name: connection
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: Connection ID
+
+    connectionIdOptional:
+      name: connection
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: "Connection ID (optional in Laravel — omit this path segment entirely if not needed; OpenAPI requires it in path but the server accepts the route without it)"
+
+    clientId:
+      name: client
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: Client ID
+
+    triggerId:
+      name: trigger
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: Trigger ID
+
+  responses:
+    Success:
+      description: Successful operation
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+
+    Unauthorized:
+      description: Not authenticated — session expired or missing
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: "Unauthenticated."
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+
+  schemas:
+    Client:
+      type: object
+      properties:
+        id:
+          type: integer
+        company:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        first_name:
+          type: string
+        last_name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        supplier_portal_status:
+          type: integer
+          description: "0 = inactive, 1 = active supplier portal"
+        campaigns_count:
+          type: integer
+        full_name:
+          type: string
+
+    Campaign:
+      type: object
+      properties:
+        id:
+          type: integer
+        client_id:
+          type: integer
+        name:
+          type: string
+        api_specs_name:
+          type: string
+          nullable: true
+        nickname:
+          type: string
+          nullable: true
+        multi:
+          type: integer
+          enum: [0, 1]
+          description: "1 = linked/multi campaign"
+        linked_id:
+          type: integer
+          nullable: true
+        type:
+          type: integer
+          enum: [10, 11]
+          description: "10 = supplier, 11 = buyer"
+        tree_type:
+          type: integer
+        buyers_limit:
+          type: integer
+          nullable: true
+        vertical_id:
+          type: integer
+          nullable: true
+        favorite:
+          type: integer
+          enum: [0, 1]
+        buy_price:
+          type: string
+          example: "15.00"
+        sell_price:
+          type: string
+          example: "25.00"
+        paused:
+          type: integer
+          enum: [0, 1]
+        settings:
+          type: object
+          additionalProperties: true
+        remote_settings:
+          type: object
+          nullable: true
+          additionalProperties: true
+        cap:
+          description: Cap configuration
+        budget_cap:
+          description: Budget cap configuration
+        ping_cap:
+          description: Ping cap configuration
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        connections_count:
+          type: integer
+        buyers_count:
+          type: integer
+        suppliers_count:
+          type: integer
+        type_text:
+          type: string
+        ingestion_hash:
+          type: string
+        custom_domain:
+          type: string
+        client:
+          $ref: '#/components/schemas/Client'
+        linked_campaign:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Campaign'
+
+    Field:
+      type: object
+      properties:
+        id:
+          type: integer
+        campaign_id:
+          type: integer
+        name:
+          type: string
+          example: "email"
+        type:
+          type: string
+          example: "email"
+        description:
+          type: string
+          nullable: true
+        format:
+          type: string
+          nullable: true
+        position:
+          type: integer
+        required:
+          type: integer
+          enum: [0, 1]
+        system:
+          type: integer
+        status:
+          type: integer
+        flags:
+          type: object
+          additionalProperties: true
+        validation:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    Connection:
+      type: object
+      properties:
+        id:
+          type: integer
+        campaign_id:
+          type: integer
+        client_id:
+          type: integer
+        position:
+          type: integer
+        weight:
+          type: integer
+        name:
+          type: string
+          nullable: true
+        nickname:
+          type: string
+          nullable: true
+        remote_settings:
+          nullable: true
+          $ref: '#/components/schemas/PostingSpec'
+        cap:
+          description: Cap configuration
+        budget_cap:
+          description: Budget cap configuration
+        ping_cap:
+          description: Ping cap configuration
+        daily_cap:
+          type: integer
+        buy_price:
+          type: string
+          example: "12.50"
+        sell_price:
+          type: string
+          example: "20.00"
+        paused:
+          type: integer
+          enum: [0, 1]
+        paused_owner:
+          type: integer
+          enum: [0, 1]
+        paused_client:
+          type: integer
+          enum: [0, 1]
+        paused_system:
+          type: integer
+          enum: [0, 1]
+        bid_settings:
+          description: Dynamic bid configuration
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+        setup_complete:
+          type: boolean
+        dynamic_price:
+          description: Dynamic pricing configuration
+        ingestion_hash:
+          type: string
+        campaign:
+          $ref: '#/components/schemas/Campaign'
+        client:
+          $ref: '#/components/schemas/Client'
+
+    PostingSpec:
+      type: object
+      description: |
+        Posting specification — how leads are sent to a buyer.
+        Payload templates use `{{field_name}}` placeholders.
+      properties:
+        type:
+          type: string
+          enum: [ping_post, direct_post]
+        url:
+          type: string
+          format: uri
+        verb:
+          type: string
+          enum: [POST, GET]
+        payload_type:
+          type: string
+          enum: [json, form, xml]
+        payload:
+          type: string
+        http_timeout:
+          type: integer
+        response_type:
+          type: string
+        responses:
+          type: object
+          additionalProperties: true
+        custom_headers:
+          type: array
+          items:
+            type: object
+            properties:
+              header:
+                type: string
+              value:
+                type: string
+        rules:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        ping:
+          type: object
+          additionalProperties: true
+        post:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+
+    Filter:
+      type: object
+      properties:
+        id:
+          type: integer
+        campaign_id:
+          type: integer
+        connection_id:
+          type: integer
+        type:
+          type: string
+          enum: [state, field, computed_field]
+        action:
+          type: integer
+        condition:
+          type: integer
+        field_id:
+          type: integer
+          nullable: true
+        computed_field_id:
+          type: integer
+          nullable: true
+        status:
+          type: integer
+        config:
+          type: object
+          additionalProperties: true
+
+    Lead:
+      type: object
+      properties:
+        _id:
+          type: string
+        _user_id:
+          type: integer
+        _campaign_id:
+          type: integer
+        _status:
+          type: integer
+        _status_text:
+          type: string
+          enum: [accepted, rejected, duplicate, returned, error, pending]
+        _error_code:
+          type: string
+          nullable: true
+        _error_message:
+          type: string
+          nullable: true
+        test:
+          type: integer
+          enum: [0, 1]
+        request_uuid:
+          type: string
+          format: uuid
+        request_date:
+          type: string
+          format: date-time
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        computed_fields:
+          type: object
+          additionalProperties: true
+        sell_price:
+          type: string
+          example: "25.00"
+        buy_price:
+          type: string
+          example: "15.00"
+        return:
+          type: integer
+          enum: [0, 1]
+        return_reason:
+          type: string
+          nullable: true
+        supplier:
+          type: object
+          additionalProperties: true
+        buyers:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tags:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: integer
+        company:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        first_name:
+          type: string
+        last_name:
+          type: string
+        owed:
+          type: object
+          properties:
+            total:
+              type: number
+              format: double
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/InvoiceItem'
+        due:
+          type: object
+          properties:
+            total:
+              type: number
+              format: double
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/InvoiceItem'
+
+    InvoiceItem:
+      type: object
+      properties:
+        campaign_id:
+          type: integer
+        connection_id:
+          type: integer
+        campaign_name:
+          type: string
+        connection_name:
+          type: string
+        leads:
+          type: integer
+        total:
+          type: number
+          format: double
+
+    StatsSnapshot:
+      type: object
+      properties:
+        campaign_id:
+          type: integer
+        name:
+          type: string
+        type:
+          type: integer
+      additionalProperties: true

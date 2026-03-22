@@ -166,6 +166,12 @@ const campaigns = await exporter.listCampaigns()
 const data = await exporter.exportCampaign(campaigns[0])
 ```
 
+## API reference
+
+A complete OpenAPI 3.1.0 spec lives at `openapi.yaml` in the project root — 271 operations across 232 endpoints, reverse-engineered from Lead Prosper's Ziggy route table. Covers all private-api endpoints including campaigns, buyers, leads, triggers, monitoring, billing, team members, integrations, and more.
+
+When answering questions about Lead Prosper's API capabilities, read `openapi.yaml` for the full endpoint inventory.
+
 ## Notes
 
 - The tool uses Lead Prosper's internal `/private-api/` endpoints (same ones their frontend uses)
