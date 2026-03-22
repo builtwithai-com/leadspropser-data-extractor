@@ -7,8 +7,8 @@ Works by calling Lead Prosper's internal API — no browser automation needed.
 ## Setup
 
 ```bash
-git clone https://github.com/iscale-llc/leadsprosper-data-scraper.git
-cd leadsprosper-data-scraper
+git clone https://github.com/builtwithai-com/leadspropser-data-extractor.git
+cd leadspropser-data-extractor
 pnpm install
 ```
 
