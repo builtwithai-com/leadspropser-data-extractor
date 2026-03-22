@@ -1,4 +1,4 @@
-# leadprosper-export
+# leadprosper-data-scraper
 
 Export all your data from [Lead Prosper](https://leadprosper.io). Campaigns, fields, buyers (with posting specs + filters), leads, clients, and accounting.
 
@@ -7,8 +7,8 @@ Works by calling Lead Prosper's internal API — no browser automation needed.
 ## Setup
 
 ```bash
-git clone https://github.com/YOUR_USER/leadprosper-export.git
-cd leadprosper-export
+git clone https://github.com/iscale-llc/leadsprosper-data-scraper.git
+cd leadsprosper-data-scraper
 pnpm install
 ```
 
@@ -55,6 +55,16 @@ pnpm export --all --account my-company
 pnpm export --clients
 pnpm export --accounting
 ```
+
+## Claude Code skill
+
+This repo includes a [Claude Code](https://claude.com/claude-code) skill. If you use Claude Code, just open this project and run:
+
+```
+/leadprosper-export
+```
+
+It will walk you through setting up credentials and exporting data interactively.
 
 ## Output structure
 
@@ -121,6 +131,12 @@ const clients = await exporter.getClients()
 Lead Prosper doesn't have a public API, but its frontend calls internal endpoints at `/private-api/*`. This tool authenticates via the same login flow (Laravel session + CSRF) and calls those endpoints directly.
 
 No browser automation, no Puppeteer, no Selenium — just HTTP requests.
+
+## Built with AI
+
+This tool was built entirely with [Claude Code](https://claude.com/claude-code) — from reverse-engineering the API to writing the TypeScript library.
+
+Learn more at [builtwithai.com](https://builtwithai.com)
 
 ## License
 

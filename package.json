@@ -1,5 +1,5 @@
 {
-  "name": "leadprosper-export",
+  "name": "leadprosper-data-scraper",
   "version": "1.0.0",
   "description": "Export all your data from Lead Prosper",
   "type": "module",
